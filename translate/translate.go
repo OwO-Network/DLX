@@ -50,7 +50,8 @@ import (
 //   Transport
 //     ItaClient oneshot uses Ktor Darwin engine
 //     (io.ktor.client.engine.darwin.KtorNSURLSessionDelegate) → real
-//     URLSession TLS. We approximate that ClientHello with utls HelloIOS.
+//     URLSession TLS. We use utls HelloSafari since HelloIOS_Auto (iOS 14)
+//     gets 429s from DeepL.
 //
 //   Free URL   → https://oneshot-free.www.deepl.com/v1/translate
 //   Pro URL    → https://oneshot. + <cell> + .pro.deepl.com/v1/translate
@@ -319,13 +320,13 @@ func getOneshotClient(proxyURL string) (*req.Client, error) {
 
 func newOneshotClient(proxyURL string) (*req.Client, error) {
 	// Match ItaClient's Ktor Darwin / URLSession profile:
-	//   - TLS ClientHello ≈ real iOS (utls HelloIOS_Auto)
+	//   - TLS ClientHello ≈ Safari (utls HelloSafari_Auto)
 	//   - Cookie jar shared like URLSession's HTTPCookieStorage
 	//   - Common headers = what URLSession attaches by default
 	// Per-request headers (Authorization, User-Agent, x-app-*) are set in
 	// callOneshot; the client-level User-Agent is only a default.
 	client := req.C().
-		SetTLSFingerprintIOS().
+		SetTLSFingerprintSafari().
 		SetCookieJar(sharedCookieJar()).
 		SetTimeout(oneshotTimeout).
 		SetUserAgent(iosUserAgent(iosAppVersion)).

@@ -91,3 +91,41 @@ func TestTranslateHandlerAnswersEmptyText(t *testing.T) {
 		})
 	}
 }
+
+// POST /v2/translate joins a JSON text array into one string. A null element
+// is a payload error, the same as on POST /translate; an empty element is
+// still an empty text and is joined in. None of these cases reaches DeepL.
+func TestV2TranslateRejectsNullElement(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	router := Router(&Config{})
+
+	tests := []struct {
+		name       string
+		payload    string
+		wantCode   int
+		wantInBody string
+	}{
+		{"null element", `{"text":[null],"target_lang":"EN"}`, http.StatusBadRequest, `Invalid request payload`},
+		{"null among strings", `{"text":["Hello",null],"target_lang":"EN"}`, http.StatusBadRequest, `Invalid request payload`},
+		{"empty array", `{"text":[],"target_lang":"EN"}`, http.StatusOK, `"text":""`},
+		{"array of empty", `{"text":[""],"target_lang":"EN"}`, http.StatusOK, `"text":""`},
+		{"null field", `{"text":null,"target_lang":"EN"}`, http.StatusOK, `"text":""`},
+		{"string", `{"text":"Hello","target_lang":"EN"}`, http.StatusBadRequest, `Invalid request payload`},
+		{"number element", `{"text":["Hello",1],"target_lang":"EN"}`, http.StatusBadRequest, `Invalid request payload`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/v2/translate", strings.NewReader(tt.payload))
+			request.Header.Set("Content-Type", "application/json")
+			router.ServeHTTP(recorder, request)
+
+			if recorder.Code != tt.wantCode {
+				t.Fatalf("POST /v2/translate %s = %d %s, want %d", tt.payload, recorder.Code, recorder.Body.String(), tt.wantCode)
+			}
+			if !strings.Contains(recorder.Body.String(), tt.wantInBody) {
+				t.Fatalf("POST /v2/translate %s body = %s, want it to contain %s", tt.payload, recorder.Body.String(), tt.wantInBody)
+			}
+		})
+	}
+}

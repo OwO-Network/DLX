@@ -91,29 +91,55 @@ type PayloadTranslate struct {
 // Texts, and Batch records which shape the caller used so the response can
 // mirror it. Any other shape (a number, an object, an array holding
 // non-strings) fails the payload decode, which the handler reports as
-// 400 Invalid request payload; null names no text, like a body without the key.
+// 400 Invalid request payload. A null element is a non-string, so it fails
+// the same way; a null field names no text, like a body without the key.
 type PayloadText struct {
 	Texts []string
 	Batch bool
+}
+
+// stringsFromJSONArray decodes a JSON array of strings and refuses a null
+// element, which encoding/json would otherwise store as "" and report no
+// error for. An empty array decodes to a non-nil empty slice. A JSON null
+// decodes to an empty slice and is not an error; callers that treat a null
+// field as "no text" must notice that before calling this. Any other JSON
+// type is an error.
+func stringsFromJSONArray(data []byte) ([]string, error) {
+	var decoded []*string
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return nil, err
+	}
+	texts := make([]string, len(decoded))
+	for i, text := range decoded {
+		if text == nil {
+			return nil, fmt.Errorf("text[%d] is null", i)
+		}
+		texts[i] = *text
+	}
+	return texts, nil
+}
+
+// jsonTextArray is a JSON array of strings for endpoints that take `text` only
+// as an array. UnmarshalJSON rejects a null element; see stringsFromJSONArray.
+type jsonTextArray []string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (a *jsonTextArray) UnmarshalJSON(data []byte) error {
+	texts, err := stringsFromJSONArray(data)
+	if err != nil {
+		return err
+	}
+	*a = texts
+	return nil
 }
 
 // UnmarshalJSON implements json.Unmarshaler.
 func (p *PayloadText) UnmarshalJSON(data []byte) error {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) > 0 && trimmed[0] == '[' {
-		// Decode through a pointer per element: a JSON null has no effect on a
-		// string, so decoding straight into strings would turn a null element
-		// into "" and let it through as an empty text.
-		var decoded []*string
-		if err := json.Unmarshal(trimmed, &decoded); err != nil {
+		texts, err := stringsFromJSONArray(trimmed)
+		if err != nil {
 			return err
-		}
-		texts := make([]string, len(decoded))
-		for i, text := range decoded {
-			if text == nil {
-				return fmt.Errorf("text[%d] is null", i)
-			}
-			texts[i] = *text
 		}
 		p.Texts, p.Batch = texts, true
 		return nil
@@ -325,9 +351,9 @@ func Router(cfg *Config) *gin.Engine {
 
 		if translateText == "" || targetLang == "" {
 			var jsonData struct {
-				Text       []string `json:"text"`
-				SourceLang string   `json:"source_lang"`
-				TargetLang string   `json:"target_lang"`
+				Text       jsonTextArray `json:"text"`
+				SourceLang string        `json:"source_lang"`
+				TargetLang string        `json:"target_lang"`
 			}
 
 			if err := c.BindJSON(&jsonData); err != nil {

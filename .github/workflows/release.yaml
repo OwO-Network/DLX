@@ -27,6 +27,7 @@ jobs:
           - { goos: freebsd, goarch: arm64 }
           - { goos: windows, goarch: '386' }
           - { goos: windows, goarch: amd64 }
+          - { goos: windows, goarch: arm64 }
     steps:
       - uses: actions/checkout@v4
 
